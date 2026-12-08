@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "kairos"
 version = "0.1.1"
-description = "A Dynamic Quantization Framework for Efficient LLM Prefilling."
+description = "A Mixed-precision GEMM Kenel Switching Framework for Dynamic AI Workloads."
 readme = "README.md"
 requires-python = ">=3.10"
 classifiers = [

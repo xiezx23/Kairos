@@ -37,29 +37,33 @@ The decision and preparation overheads are consistently amortized by the subsequ
 ## Install
 Install environment
 
-1. Install Package for CUDA Device
-    `CUDA12.6 + torch2.6`
 
+1. Install CUDA 12.6 or higher versions `CUDA12.6 + torch2.6`
 ```
 conda create -n kairos python=3.10 -y
 conda activate kairos
 pip install --upgrade pip
-# pip install --extra-index-url https://download.pytorch.org/whl/cu126 torch==2.6.0
-pip install --extra-index-url https://mirrors.nju.edu.cn/pytorch/whl/cu126 torch==2.6.0
-cd Kairos
+conda install -n kairos -c conda-forge \
+  cuda-nvcc=12.6.* \
+  cuda-cudart=12.6.* \
+  cuda-cudart-dev=12.6.*
+conda install -n kairos -c conda-forge cuda cuda-version=12.6
+```
+
+2. Install Dependency Packages
+```
+pip install --extra-index-url https://download.pytorch.org/whl/cu126 torch==2.6.0
+# pip install --extra-index-url https://mirrors.nju.edu.cn/pytorch/whl/cu126 torch==2.6.0
 pip install -e .
 cd thirdparty
 git clone https://github.com/IST-DASLab/marlin.git
-```
-
-2. Install CUDA 12.6
-```
-conda install -c "nvidia/label/cuda-12.6.0" cuda-toolkit
+cd ..
 ```
 
 3. Compile CUDA Kernels
 
 ```
+export TORCH_CUDA_ARCH_LIST="8.0"  # In A100
 sh script/compile_kernel.sh
 ```
 

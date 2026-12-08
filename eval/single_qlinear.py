@@ -1,10 +1,8 @@
 import torch
-import numpy as np
 import matplotlib.pyplot as plt
 from kairos.quantization import *
 from utils.command_parser import parser
 from utils.perf_eval import timer
-from utils.color_print import *
 
 from thirdparty.SmoothQuant.w8a8_linear import W8A8Linear
 
@@ -14,23 +12,20 @@ from thirdparty.AutoGPTQ.w4a16_linear import W4A16Linear_Marlin
 from thirdparty.Qserve.w4a8_linear import W4A8Linear
 from thirdparty.QQQ.w4a8_linear import W4A8Linear_QQQ
 
-PROFILING      = 0
 SAVE_REUSLT    = 1
 REPLAY_RESULT  = 0
-KAIROS_VERISON = 2
 
-if KAIROS_VERISON == 2:
-    from kairos.dynamic_linear_v2 import DynamicLinear
-    from kairos.perf_profiler_v2 import Profiler
-else:
-    from kairos.dynamic_linear import DynamicLinear
-    from kairos.perf_profiler import Profiler
+from kairos.dynamic_linear_v2 import DynamicLinear
+from kairos.perf_profiler_v2 import Profiler
 
-# 设置全局字体和样式
+import os
+if not os.path.exists('tmp'):
+    os.mkdir('tmp')
+
 plt.rcParams.update({
     'font.size': 12,
     'font.family': 'serif',
-    'text.usetex': False,  # 如果系统支持 LaTeX 可改为 True
+    'text.usetex': False,
     'figure.dpi': 150,
     'figure.figsize': (8, 5)
 })
@@ -39,66 +34,65 @@ torch.manual_seed(seed=10)
 if torch.cuda.is_available():
     torch.cuda.manual_seed(10)
 
-# input_len = [2, 4, 8, 16, 32]
-# input_len_s = ['2', '4', '8', '16', '32']
+# input_len = [2, 4, 8, 16, 1024]
+# input_len_s = ['2', '4', '8', '16', '1024']
 
-# input_len = [2, 4, 8, 16, 4096, 8192, 16*1024, 32*1024]
-# input_len_s = ['2', '4', '8', '16', '4k', '8k', '16k', '32k']
-
-
-input_len = [1, 2, 4, 8, 16]
-input_len_s = ['1', '2', '4', '8', '16']
+input_len = [2, 4, 8, 16, 4096, 8192, 16*1024, 32*1024]
+input_len_s = ['2', '4', '8', '16', '4k', '8k', '16k', '32k']
 
 kernel_name_list = ['Pytorch   FP16','Qserve    W4A8','QQQ       W4A8', 'AWQ      W4A16', 'Marlin   W4A16', 'SmoothQ   W8A8', 'Dynamic Linear']
 
 args = parser.parse_args()
 model_type = args.model_type
-if model_type == 'qwen':
-    preheat_time = 100; n = 500
-    save_path = 'qwen_single_test_1.pt'
-    prof_path = './prof_qwen/'
-    # shape_list = [(3584, 18944), (18944, 3584)] # Qwen2.5 7B
-    shape_list = [(512, 3584), (3584, 3584), (3584, 18944), (18944, 3584)] # Qwen2.5 7B
-elif model_type == 'llama':
-    preheat_time = 100; n = 500
-    save_path = 'llama_single_test_1.pt'
+if model_type == 'llama':
+    preheat_time = 200; n = 500
+    save_path = 'tmp/llama_single_linear_perf_test.pt'
     prof_path = './prof_llama/'
-    # shape_list = [(4096, 14336), (14336, 4096)] # Llama-3 8B
     shape_list = [(1024, 4096), (4096, 4096), (4096, 14336), (14336, 4096)] # Llama-3 8B
-elif model_type == 'llama70':
-    preheat_time = 100; n = 500
-    save_path = 'llama70_single_test_1.pt'
-    prof_path = './prof_llama70/'
-    shape_list = [(1024 , 8192), (8192, 8192), (8192, 28672), (28672, 8192)] # Llama-3 70B
+    corresponding_fig = 'fig_10(d)_'
+elif model_type == 'qwen':
+    preheat_time = 200; n = 500
+    save_path = 'tmp/qwen_single_linear_perf_test.pt'
+    prof_path = './prof_qwen/'
+    shape_list = [(512, 3584), (3584, 3584), (3584, 18944), (18944, 3584)] # Qwen2.5 7B
+    corresponding_fig = 'fig_10(c)_'
 elif model_type == 'conformer':
-    preheat_time = 300; n = 1000
-    save_path = 'conformer_single_test_1.pt'
+    preheat_time = 200; n = 500
+    save_path = 'tmp/conformer_single_linear_perf_test.pt'
     prof_path = './prof_conformer/'
     base_m = 50
     shape_list = [(2048, 256), (256, 2048), (256, 256), (512, 256)] 
     # shape_list = [(2048, 256), (256, 2048), (256, 256), (512, 256), (5000, 256)] 
+    corresponding_fig = 'fig_10(b)_'
 elif model_type == 'vit':
-    preheat_time = 300; n = 1000
-    save_path = 'vit_single_test_1.pt'
+    preheat_time = 200; n = 500
+    save_path = 'tmp/vit_single_linear_perf_test.pt'
     prof_path = './prof_vit/'
     base_m = 197
     shape_list = [(768, 768), (2304, 768), (3072, 768), (768, 3072)] 
-elif model_type == 'bert':
-    preheat_time = 100; n = 300
-    save_path = 'bert_single_test_1.pt'
-    prof_path = './prof_bert/'
-    base_m = 197
-    shape_list = [(768, 768), (2304, 768), (3072, 768), (768, 3072)] 
+    corresponding_fig = 'fig_10(a)_'
 else: assert 0, print('Unknown model:', model_type)
+# elif model_type == 'bert':
+#     preheat_time = 100; n = 300
+#     save_path = 'tmp/bert_single_linear_perf_test.pt'
+#     prof_path = './prof_bert/'
+#     base_m = 197
+#     shape_list = [(768, 768), (2304, 768), (3072, 768), (768, 3072)] 
+#     corresponding_fig = 'fig_10(x)_'
+# elif model_type == 'llama70':
+#     preheat_time = 200; n = 500
+#     save_path = 'tmp/llama70_single_linear_perf_test.pt'
+#     prof_path = './prof_llama70/'
+#     shape_list = [(1024 , 8192), (8192, 8192), (8192, 28672), (28672, 8192)] # Llama-3 70B
+#     corresponding_fig = 'fig_10(x)_'
 
 
 DynamicLinear.prof = Profiler(shape_list)
-if PROFILING: # profiling the LUT
+if args.profiling: # profiling the LUT
     DynamicLinear.prof.profiling()
     DynamicLinear.prof.save(prof_path)
 else:
     DynamicLinear.prof.load(prof_path)
-comp_type_list = ['W4A16 GEMM', 'W4A16 GEMV', 'W8A8 GEMM', 'w8a16_gemm', 'w8a16_gemv', 'FP16 GEMM']
 
 record = [[] for i in range(len(kernel_name_list))]
 
@@ -111,22 +105,20 @@ def check_output(target, current):
         print(color_text('red', f'RE  to Full Precision   : {re:3.2f} %'))
 
 def test(proj_name, K, N, bias):
-    # M = 1024 + 1
     torchLinear   = torch.nn.Linear(in_features=K, out_features=N, bias=bias, dtype=torch.float16).cuda()
     qlinear_w4a8_qserve  = W4A8Linear.from_module(torchLinear, 'cuda')
-    qlinear_w4a8_qqq     = W4A8Linear_QQQ.from_module(torchLinear)
+    qlinear_w4a8_qqq     = W4A8Linear_QQQ.from_module(torchLinear, 'cuda')
     qlinear_w4a16_awq    = W4A16Linear_AWQ.from_module(torchLinear, 'cuda')
-    qlinear_w4a16_marlin = W4A16Linear_Marlin.from_module(torchLinear)
-    qlinear_w8a8_awq     = W8A8Linear.from_module(torchLinear, 'cuda', backend='awq')
-    dlinear  = DynamicLinear.from_module(torchLinear, 'cuda')
-
+    qlinear_w4a16_marlin = W4A16Linear_Marlin.from_module(torchLinear, 'cuda')
+    qlinear_w8a8_awq     = W8A8Linear.from_module(torchLinear, 'cuda')
+    qlinear_kairos       = DynamicLinear.from_module(torchLinear, 'cuda')
     print_flag = True
-    linear_list = [torchLinear, qlinear_w4a8_qserve, qlinear_w4a8_qqq, qlinear_w4a16_awq, qlinear_w4a16_marlin, qlinear_w8a8_awq, dlinear]
+    linear_list = [torchLinear, qlinear_w4a8_qserve, qlinear_w4a8_qqq, qlinear_w4a16_awq, qlinear_w4a16_marlin, qlinear_w8a8_awq, qlinear_kairos]
 
-    # Preheat Kernels
+    """ Preheat Kernels """
     # for m in input_len:
     #     # Create input matrices
-    #     input_tensor = torch.randn((m, K), dtype=torch.float16, device = 'cuda')
+    #     input_tensor = torch.randn((1, m, K), dtype=torch.float16, device = 'cuda')
     #     for linear in linear_list:
     #         for _ in range(preheat_time):
     #             out = linear(input_tensor)
@@ -138,6 +130,7 @@ def test(proj_name, K, N, bias):
             print('input M: ', m)
             print(f'N: {N} K: {K} Bias:{bias}')
         input_tensor = torch.randn((1, m, K), dtype=torch.float16, device = 'cuda')
+        std_out = torchLinear(input_tensor)
         for i in range(len(linear_list)):
             torch.cuda.empty_cache()
             # Preheat Kernels
@@ -146,6 +139,8 @@ def test(proj_name, K, N, bias):
             with timer(kernel_name_list[i], n=n, recordList=recordList[i], print_flag=print_flag):
                 for _ in range(n):
                     out = linear_list[i](input_tensor)
+            # Check the result of quantized linear layers.
+            check_output(std_out, out)
     for i in range(len(kernel_name_list)):
         record[i].append(recordList[i])
     return
@@ -169,17 +164,6 @@ if __name__ == '__main__':
 
     plt.figure(figsize=(16, 4))
     for k in range(len(w_shape)):
-        # for j in range(len(record[k][0])):
-        #     m = input_len[j]
-        #     print(f'Input m: {m}')
-        #     for i in range(len(kernel_name_list)):
-        #         if (kernel_name_list[i] == 'Dynamic Linear') :
-        #             print(f'{kernel_name_list[i]} :  {record[i][k][j]:.4f} ms ({comp_type_list[DynamicLinear.prof.get_comp_type(w_shape[k], m)]})')
-        #         else:
-        #             print(f'{kernel_name_list[i]} :  {record[i][k][j]:.4f} ms')
-        #     print('-' * 30)
-        # print('=' * 30)
-
         ax = plt.subplot(1, len(w_shape), k+1)
         def div_list(a, b):
             for idx in range(len(a)):
@@ -244,17 +228,5 @@ if __name__ == '__main__':
     
     # plt.savefig('result/single_qlinear_'+model_type+'.svg', dpi=150)
     # plt.show()
-    plt.savefig('tmp.png', dpi=150)
-    # exit(0)
-
+    plt.savefig('tmp/'+corresponding_fig+'_single_linear_perf_'+model_type+'.png', dpi=150)
     exit(0)
-
-    
-# w_shape_proj = ['k_proj, v_proj', 'q_proj',
-#             'o_proj', 'gate_proj, up_proj', 'down_proj']
-# w_proj_count = [2, 1, 1, 2, 1]
-# w_shape = shape_list
-# w_shape.insert(1, w_shape[1])
-
-# shape_list = [(1024, 4096), (4096, 4096), (4096, 14336), (14336, 4096)] # Llama-3 8B
-# bias_list = [True, True, False, False, False]

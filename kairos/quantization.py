@@ -98,9 +98,9 @@ def dequantize_tensor_int4(x, scale, q_type = 'A', zero_pt = None, group_size = 
         assert x_shape[-1] % group_size == 0
         x = x.reshape(-1, group_size) 
     x = x.to(torch.float16)
-    zero_pt = zero_pt.reshape(-1,1)
     scale = scale.reshape(-1,1)
     if q_type == 'A':
+        zero_pt = zero_pt.reshape(-1,1)
         # x = (x - zero_pt) * scale
         x.sub_(zero_pt).mul_(scale)
     else:

@@ -108,7 +108,7 @@ def test_perf(proj_name, K, N, bias):
     #             out = dlinear._forward(input_tensor, m, COMP_TYPE_NAME[comp_type])
 
     # Determine the default kernel
-    B = [i for i in range(1, 9)]
+    B = [1, 2, 4, 8, 12, 16]
     recordList_1 = [[] for _ in range(len(comp_type_list))]
     for midx in tqdm.tqdm(range(len(B)), desc=f"Determine Default Kernel for {proj_name}"):
         m  = B[midx]

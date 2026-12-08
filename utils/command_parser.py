@@ -15,10 +15,12 @@ parser.add_argument("--enable_scale", type=bool, default=False,
                     help="Enable scaling or not.")
 parser.add_argument("--dump_calibration", type=bool, default=False, 
                     help="Whether to dump calibration data.")
-parser.add_argument("--quant_type", type=str, default=None,
+parser.add_argument("--quant_strategy", type=str, default=None,
     help="Quant Type: 'W8A8Linear', 'W4A16Linear', 'W4A8Linear', 'DynamicLinear'")
 parser.add_argument("--version", type=str, default='2', 
                     help="Use Kairos v1 or v2.")
+parser.add_argument("--profiling", type=bool, default=False, 
+                    help="Whether to profile the LUT for the current model.")
 
 parser.add_argument("--test_type", type=str, default='batch', 
                     help="Test varying sequence length or batch size")

@@ -2,7 +2,7 @@ import torch
 import tqdm
 import gc
 from utils.color_print import *
-from utils.global_config import quant_strategy
+from utils.global_config import get_quant_strategy
 from kairos.quant_config import LinearQuantConfig
 
 @torch.no_grad()
@@ -35,19 +35,20 @@ def quantize_model(model, init_only=False, _quant_config=None):
         layer = decoderLayers[layer_idx]
         name2linears = get_name_linears(layer)
         for name, module in name2linears.items():
+            quant_strategy = get_quant_strategy()
             if _quant_config is not None:
                 quant_type = _quant_config[layer_idx][name]
             else:   # Select quant linear type here.
-                quant_type = quant_strategy
                 if quant_strategy == 'Best-Static':
-                    if 'mlp' in name:
-                        quant_type = 'W4A16Linear_Marlin'
-                    else:
-                        quant_type = 'W4A16Linear'
+                    quant_type = 'DynamicLinear'
+                else: quant_type = quant_strategy
                 quant_config[layer_idx][name] = quant_type
             # print(f'layer{layer_idx:2d} : {name}')
             quant_func = LinearQuantConfig(quant_type).from_module
-            q_linear = quant_func(module, model.device, init_only=init_only)
+            if quant_strategy == 'Best-Static':
+                q_linear = quant_func(module, model.device, init_only=init_only, enable_switching = False)
+            else:
+                q_linear = quant_func(module, model.device, init_only=init_only)
             if init_only is False:
                 module.cpu()
             set_op_by_name(layer, name, q_linear)

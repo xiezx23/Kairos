@@ -7,7 +7,7 @@ from utils.util import save_json, load_json, save_text
 from utils.perf_eval import InferModel, mem_monitor, eval_perf, eval_batch_perf, \
                             empty_cache, reset_peak_memory_stats, max_memory_allocated, eval_perf_v2, eval_perf_v3
 from utils.calibration import get_calibration_set, generate_random_token_sequence
-from utils.global_config import model_path_llama, model_path_qwen2, device, quant_strategy
+from utils.global_config import model_path_llama, model_path_qwen2, device, set_quant_strategy, get_quant_strategy
 from kairos.quant_model import quantize_model
 from kairos.smooth_scale import smooth_scale, apply_scale
 from utils.load_model import load_model_tokenizer
@@ -47,14 +47,17 @@ if __name__ == '__main__':
         prof_path += 'v1/'
         from kairos.dynamic_linear import DynamicLinear
         from kairos.perf_profiler import Profiler
-
-    if quant_strategy == 'DynamicLinear':
+    
+    quant_strategy = args.quant_strategy
+    set_quant_strategy(quant_strategy)
+    print(f'Using quantization strategy: {quant_strategy}')
+    if quant_strategy in ['DynamicLinear', 'Best-Static']:
         DynamicLinear.prof = Profiler(shape_list)
-        # prof_path = './tmp_prof/'
-        DynamicLinear.prof.load(prof_path)
-        # DynamicLinear.prof.profiling()
-        # DynamicLinear.prof.save(prof_path)
-        # exit(0)
+        if args.profiling: # profiling the LUT
+            DynamicLinear.prof.profiling()
+            DynamicLinear.prof.save(prof_path)
+        else:
+            DynamicLinear.prof.load(prof_path)
 
     model, tokenizer = load_model_tokenizer(model_path, args.load_quant_model)
     if args.load_quant_model is None and not args.full:
@@ -90,14 +93,14 @@ if __name__ == '__main__':
         torch.save(model.cpu().state_dict(), args.dump_quant_model+'/q_model.pt')
         save_json(args.dump_quant_model+'/quant_config.json', quant_config)
     else:
-        prompt="Answer the following multiple choice question. The last line of your response should be of the following format: 'ANSWER: $LETTER' (without quotes) where LETTER is one of Options(e.g. one of ABCDEFGHIJKLMNOP). Think step by step before answering.\n\nQuestion:\n\nWhat evolutionary advanced features are present in Selaginella but not in the ferns?\n\nOptions:\n\nA. Presence of vessels in both xylem and phloem, autospory, reduced and independent gametophyte, embryo without a suspensor\nB. Heterospory, independent gametophyte, absence of vessels in xylem, embryo with multiple suspensors\nC. Autospory, dependent gametophyte, presence of vessels in phloem, embryo with a cotyledon\nD. Homospory, independent gametophyte, absence of vessels in xylem, embryo without suspensor\nE. Homospory, reduced and dependent gametophyte, presence of vessels in phloem, embryo equipped with a suspensor\nF. Heterospory, independent gametophyte, presence of vessels in xylem, embryo with cotyledon\nG. Homospory, independent gametophyte, presence of vessels in xylem, embryo without suspensor\nH. Homospory, reduced and dependent gametophyte, presence of vessels in both xylem and phloem, embryo without suspensor\nI. Autospory, reduced and dependent gametophyte, absence of vessels in xylem, embryo with a cotyledon\nJ. Presence of vessels in xylem, reduced and dependent gametophyte, heterospory, and embryo equipped with a suspensor\n Answer the question:"
-        inputs = tokenizer(prompt, return_tensors="pt").to(device)
-        # inputs = generate_random_token_sequence(tokenizer, device, 1024 * 16)
+        # prompt="Answer the following multiple choice question. The last line of your response should be of the following format: 'ANSWER: $LETTER' (without quotes) where LETTER is one of Options(e.g. one of ABCDEFGHIJKLMNOP). Think step by step before answering.\n\nQuestion:\n\nWhat evolutionary advanced features are present in Selaginella but not in the ferns?\n\nOptions:\n\nA. Presence of vessels in both xylem and phloem, autospory, reduced and independent gametophyte, embryo without a suspensor\nB. Heterospory, independent gametophyte, absence of vessels in xylem, embryo with multiple suspensors\nC. Autospory, dependent gametophyte, presence of vessels in phloem, embryo with a cotyledon\nD. Homospory, independent gametophyte, absence of vessels in xylem, embryo without suspensor\nE. Homospory, reduced and dependent gametophyte, presence of vessels in phloem, embryo equipped with a suspensor\nF. Heterospory, independent gametophyte, presence of vessels in xylem, embryo with cotyledon\nG. Homospory, independent gametophyte, presence of vessels in xylem, embryo without suspensor\nH. Homospory, reduced and dependent gametophyte, presence of vessels in both xylem and phloem, embryo without suspensor\nI. Autospory, reduced and dependent gametophyte, absence of vessels in xylem, embryo with a cotyledon\nJ. Presence of vessels in xylem, reduced and dependent gametophyte, heterospory, and embryo equipped with a suspensor\n Answer the question:"
+        # inputs = tokenizer(prompt, return_tensors="pt").to(device)
+        # # inputs = generate_random_token_sequence(tokenizer, device, 1024 * 16)
 
-        """ Perheat Model Generate """
-        infer_model = InferModel(model, tokenizer)
-        infer_model.infer(prompt, inputs, 100)
-        exit(0)
+        # """ Perheat Model Generate """
+        # infer_model = InferModel(model, tokenizer)
+        # infer_model.infer(prompt, inputs, 100)
+        # exit(0)
 
         result_record = []
         if args.test_type == 'batch':
@@ -146,6 +149,7 @@ if __name__ == '__main__':
                 max_new_tokens = 512
                 print('------PERFORMANCE REPORT------')
                 res = eval_perf(model, tokenizer, inputs,  max_new_tokens=max_new_tokens)
+                # res = eval_perf_v2(model, tokenizer, inputs,  max_new_tokens=max_new_tokens)
                 # res = eval_perf_v3(model, tokenizer, inputs,  max_new_tokens=max_new_tokens, batch_size=batch_size)
                 peak_mem_bytes = max_memory_allocated()
                 peak_mem_gb = peak_mem_bytes / (1024 ** 3)

@@ -14,29 +14,6 @@ def pack_int_qserve(unpacked_qweight: torch.Tensor):
     packed_weight = packed_weight.reshape(N, K // 2)
     return packed_weight
 
-# def pack_int_qserve(unpacked_qweight: torch.tensor):
-#     N, K = unpacked_qweight.shape
-#     packed_weight = (
-#         unpacked_qweight.reshape(N // 32, 2,2, 8, K // 32, 2, 4, 4,)
-#         .permute(0, 4, 3, 6, 5, 2, 7, 1)
-#         .contiguous())
-#     packed_weight = packed_weight.to(torch.int8)
-#     packed_weight = (packed_weight[..., 1] << 4) + packed_weight[..., 0]
-#     packed_weight = packed_weight.reshape(N, K // 2)
-#     return packed_weight
-
-# def pack_int_awq(unpacked_qweight: torch.Tensor):
-#     N, K = unpacked_qweight.shape
-#     packed_weight = (
-#         unpacked_qweight.reshape(N // 4, 4, K // 64, 2, 4, 4, 2)
-#         .permute(0, 2, 1, 3, 5, 6, 4)
-#         .contiguous())
-#     packed_weight = packed_weight.to(torch.int16)
-#     packed_weight = (packed_weight[..., 0] | (packed_weight[..., 1] << 4)
-#                 | (packed_weight[..., 2] << 8) | (packed_weight[..., 3] << 12))
-#     packed_weight = packed_weight.reshape(N // 4, K)
-#     return packed_weight
-
 def pack_int_awq(unpacked_qweight):
     N, K = unpacked_qweight.shape
     packed_weight = (
@@ -73,7 +50,6 @@ def _get_perms():
     perm = perm.reshape((-1, 8))[:, interleave].ravel()
     perm = torch.from_numpy(perm)
     return perm
-
 
 _perm = _get_perms()
 
@@ -167,4 +143,4 @@ for w in shape_list:
 
     print('-'*20)
     # print((qserve_out-qserve_ref).sum())
-    # assert torch.equal(qserve_out, qserve_ref)  # 必为 True
+    # assert torch.equal(qserve_out, qserve_ref) 

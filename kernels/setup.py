@@ -35,6 +35,7 @@ setup(
 
                 "csrc/kairos_kernel/dequant/dequant_i4_to_i8.cu",
                 "csrc/kairos_kernel/dequant/dequant_i4_to_f16.cu",
+                "csrc/kairos_kernel/dequant/dequant_marlin_i4_to_i8.cu",
                 
                 "csrc/kairos_kernel/dequant_awq_format/dequant_i4_to_i8.cu",
                 "csrc/kairos_kernel/dequant_awq_format/dequant_i4_to_f16.cu",

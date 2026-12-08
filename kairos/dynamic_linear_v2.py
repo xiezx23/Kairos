@@ -5,6 +5,7 @@ from utils.color_print import *
 from kairos.quantization import quantize_tensor_int8
 
 from thirdparty.AWQ.awq_method import pack_int_awq, trans_qfactor_layout_awq
+from thirdparty.AutoGPTQ.marlin_method import pack_int_marlin, quantize_tensor_int4_marlin
 from thirdparty.AutoGPTQ.w4a16_linear import mul
 import omniserve_backend.qgemm_w4a8_per_group
 
@@ -26,13 +27,13 @@ def kairos_quantize_tensor_int4(x, group_size = -1):
     max_val = x.amax(dim=1, keepdim=True)
     min_val = x.amin(dim=1, keepdim=True)
     scale_f   = ((max_val-min_val).clamp(min=1e-5) / max_int)
-    """NOTE: AWQ employs an integer zero value, but this is suboptimal."""
+    """NOTE: AWQ employs an integer zero value here. """
     # zero_pt_f = (-(min_val / scale_f).round_()).clamp_(0, max_int)
     # x.div_(scale_f).round_().add_(zero_pt_f).clamp_(0, max_int)
     zero_pt_f = (-(min_val / scale_f))
     x.div_(scale_f).add_(zero_pt_f).round_().clamp_(0, max_int)
     assert torch.isnan(x).sum() == 0, print(scale_f.amin())
-    # NOTE: Use floor instead of Round to prevent overflow during quantization.
+    """ NOTE: Use floor instead of Round to prevent overflow during quantization. """
     scale_i   = torch.floor(scale_f).to(torch.int8)
     zero_pt_i = torch.round(zero_pt_f).to(torch.int8)
     return x.reshape(x_shape).to(torch.int8), {
@@ -42,43 +43,51 @@ def kairos_quantize_tensor_int4(x, group_size = -1):
         
 class DynamicLinear(torch.nn.Module):
     """
-    Quantization strategy:  Ws4WcXAcY
+    Quantization strategy:  W4Ay
         Weight   FP16 -> INT8 -> INT4
         Dynamically select Wc and Ac at runtime.
     """
-    prof = None
+    prof = None # prof is a dynamic profiler used to guide kernel switching.
     @torch.no_grad
     def __init__(self, in_features, out_features, bias, device, group_size):
         super().__init__()
-        self.enable_accel = False
         self.return_dtype = torch.float16
         self.in_features  = in_features
         self.out_features = out_features
+        self.shape  = (out_features, in_features)
         self.group_size   = group_size
+        """ Determine the packing method of 4-bit weights"""
+        self.packing = '' # 'awq' or 'marlin'
+        if (DynamicLinear.prof.get_comp_type(self.shape, 1) == COMP_TYPE_NAME['w4a16_marlin']):
+            self.packing = 'marlin'
+        else: self.packing = 'awq'
         i8_buffer_kwargs  = {"device" : device, "dtype": torch.int8}
         fp_buffer_kwargs  = {"device" : device, "dtype": torch.float16}
-        # self.register_buffer(
-        #     "qweight",   torch.empty((out_features, in_features // 2), **i8_buffer_kwargs))
-        # self.register_buffer(   # Used for int8 -> fp16.
-        #     "scale_1",    torch.empty((out_features), **fp_buffer_kwargs))
-        # self.register_buffer(
-        #     "scale_2_f",        # Used for int4 -> int8 in dynamic transformation.
-        #     torch.empty((out_features * (in_features//group_size)), **fp_buffer_kwargs))
-        # self.register_buffer(
-        #     "zero_2_f",         # Used for int4 -> int8 in dynamic transformation.
-        #     torch.empty((out_features * (in_features//group_size)), **fp_buffer_kwargs))
-        # self.register_buffer(
-        #     "scale_2_i",        # Used for int4 -> int8 in W4A8 kernel.
-        #     torch.empty((out_features * (in_features//group_size)), **i8_buffer_kwargs))
-        # self.register_buffer(
-        #     "zero_2_i",         # Used for int4 -> int8 in W4A8 kernel.
-        #     torch.empty((out_features * (in_features//group_size)), **i8_buffer_kwargs))
+        if self.packing == 'awq':
+            self.register_buffer(
+                "qweight",   torch.empty((out_features, in_features // 2), **i8_buffer_kwargs))
+        else: # marlin packing
+            self.register_buffer(
+                "qweight", torch.empty((in_features // 16, out_features * 16 // 8), dtype=torch.int))
+        self.register_buffer(   # Used for int8 -> fp16.
+            "scale_1",    torch.empty((out_features), **fp_buffer_kwargs))
+        self.register_buffer(
+            "scale_2_f",        # Used for int4 -> int8 in dynamic transformation.
+            torch.empty((out_features * (in_features//group_size)), **fp_buffer_kwargs))
+        self.register_buffer(
+            "zero_2_f",         # Used for int4 -> int8 in dynamic transformation.
+            torch.empty((out_features * (in_features//group_size)), **fp_buffer_kwargs))
+        self.register_buffer(
+            "scale_2_i",        # Used for int4 -> int8 in W4A8 kernel.
+            torch.empty((out_features * (in_features//group_size)), **i8_buffer_kwargs))
+        self.register_buffer(
+            "zero_2_i",         # Used for int4 -> int8 in W4A8 kernel.
+            torch.empty((out_features * (in_features//group_size)), **i8_buffer_kwargs))
         if bias:
             self.register_buffer(
                 "bias", torch.empty((out_features), **fp_buffer_kwargs))
         else:
             self.bias = None
-        self.shape  = (out_features, in_features)
         self.pre_m = 0
         self.pre_comp_type = ''
     
@@ -86,6 +95,10 @@ class DynamicLinear(torch.nn.Module):
     def init(self):
         """ Initial work for quantized model loaded from memory. """
         self.scale_f = self.scale_2_f.view(self.scale_1.shape[0], -1)*self.scale_1.view(-1,1)
+        self.scales, self.scaled_zeros = trans_qfactor_layout_awq(
+            scale_f.reshape(N,-1), zero_2_f.reshape(N,-1), 128, method='kairos')
+        self.scale_1 = self.scale_1.to('cpu')
+        self.zero_2_f = self.zero_2_f.to('cpu')
     
     @classmethod
     def from_module(cls, linear, device, return_dtype=torch.float16, init_only=False, name = ''):
@@ -95,16 +108,12 @@ class DynamicLinear(torch.nn.Module):
         # q_linear.return_dtype = return_dtype
         # q_linear.name = name
         # q_linear.ori_weight = linear.weight.data.clone().T
-        
-        """ Step0: Store weight for Marlin W4A16.   """
-        from thirdparty.AutoGPTQ.w4a16_linear import W4A16Linear_Marlin
-        q_linear.marlin = W4A16Linear_Marlin.from_module(linear, device, init_only)
-        from thirdparty.Qserve.w4a8_linear import W4A8Linear
-        q_linear.qserve = W4A8Linear.from_module(linear, device, init_only)
-        
         if init_only: 
-            return q_linear
-
+            return q_linear 
+        
+        # from thirdparty.Qserve.w4a8_linear import W4A8Linear
+        # q_linear.qserve = W4A8Linear.from_module(linear, device, init_only)
+        
         """ Step1: Quantize weight from fp16 to int8.   """
         weight_tensor = linear.weight.data.to(torch.float16)
         N, K = weight_tensor.shape
@@ -112,36 +121,43 @@ class DynamicLinear(torch.nn.Module):
         scale_1 = q_config1['scale']
         q_linear.scales_1 = scale_1.view(-1)
         """ Step2: Quantize weight from int8 to uint4.  """
-        weight_i4, q_config2 = kairos_quantize_tensor_int4(weight_i8, group_size=128)
-        scale_2_f = q_config2['scale_f']
-        zero_2_f = q_config2['zero_pt_f']
-        q_linear.scales_to8, q_linear.scaled_zeros_to8 = trans_qfactor_layout_awq(
-            scale_2_f.reshape(N,-1), zero_2_f.reshape(N,-1), 128, method='kairos')
-        """ Step3: Calculate the dequantization factor for uint4 to fp16. """
-        scale_f = scale_2_f.view(scale_1.shape[0], -1) * scale_1
-        q_linear.qweight = pack_int_awq(weight_i4.clone())
-        q_linear.scales, q_linear.scaled_zeros = trans_qfactor_layout_awq(
-            scale_f.reshape(N,-1), zero_2_f.reshape(N,-1), 128, method='kairos')
-        
+        if q_linear.packing == 'awq':
+            weight_i4, q_config2 = kairos_quantize_tensor_int4(weight_i8, group_size=128)
+            scale_2_f = q_config2['scale_f']
+            zero_2_f = q_config2['zero_pt_f']
+            q_linear.scales_to8, q_linear.scaled_zeros_to8 = trans_qfactor_layout_awq(
+                scale_2_f.reshape(N,-1), zero_2_f.reshape(N,-1), 128, method='kairos')
+            """ Step3: Calculate the dequantization factor for uint4 to fp16. """
+            scale_f = scale_2_f.view(scale_1.shape[0], -1) * scale_1
+            q_linear.qweight = pack_int_awq(weight_i4.clone())
+            q_linear.scales, q_linear.scaled_zeros = trans_qfactor_layout_awq(
+                scale_f.reshape(N,-1), zero_2_f.reshape(N,-1), 128, method='kairos')
+        else:   # marlin packing
+            weight_i4, q_config2 = quantize_tensor_int4_marlin(weight_i8, group_size=128)
+            scale_2_f = q_config2['scale']
+            """ Step3: Calculate the dequantization factor for uint4 to fp16. """
+            scale_f = scale_2_f.view(scale_1.shape[0], -1) * scale_1
+            q_linear.scales_to8 = scale_2_f
+            q_linear.qweight, q_linear.scales = pack_int_marlin(weight_i4.clone(), scale_f)
+            """ Step4: Use workspace for Marlin W4A16.   """
+            from thirdparty.AutoGPTQ.w4a16_linear import W4A16Linear_Marlin
+            marlin_linear = W4A16Linear_Marlin.from_module(linear, device, init_only)
+            q_linear.workspace = marlin_linear.workspace.clone()
         if linear.bias is not None:
             q_linear.bias = linear.bias.clone().half()
         return q_linear
     
-    
     @torch.no_grad
     def forward(self, input:torch.Tensor) -> torch.Tensor:
         shape = input.shape
-        input = input.reshape(-1, shape[-1])
-        m = input.shape[-2] # input.numel() // input.shape[-1]
-        if m != self.pre_m:
-            self.pre_m = m
-            self.comp_type = DynamicLinear.prof.get_comp_type(self.shape, m)
+        input = input.view(-1, shape[-1])
+        batch_token_len = input.shape[-2] # input.numel() // input.shape[-1]
+        if batch_token_len != self.pre_m:
+            self.pre_m = batch_token_len
+            self.comp_type = DynamicLinear.prof.get_comp_type(self.shape, batch_token_len)
             # print(f'{m}  {self.comp_type}')
-        return self._forward(input, m, self.comp_type).reshape(shape[0], shape[1], -1)
-
-    @torch.no_grad
-    def _forward(self, input:torch.Tensor, batch_token_len, comp_type) -> torch.Tensor:
-        # w4a16 kernel
+        # _forward() function
+        comp_type = self.comp_type
         if comp_type == COMP_TYPE_NAME['w4a16_gemv']:
             out = awq_backend.gemv_forward_cuda_new(
                 input, self.qweight, self.scales, self.scaled_zeros,
@@ -150,39 +166,32 @@ class DynamicLinear(torch.nn.Module):
             out = awq_backend.gemm_forward_cuda_new(
                 input, self.qweight, self.scales, self.scaled_zeros)
         elif comp_type == COMP_TYPE_NAME['w4a16_marlin']:
-            out = torch.empty(input.shape[:-1] + (self.marlin.s.shape[1],), dtype=input.dtype, device=input.device)
-            mul(
-                input.view((-1, input.shape[-1])),
-                self.marlin.B,
-                out.view((-1, out.shape[-1])),
-                self.marlin.s,
-                self.marlin.workspace,
-            )
+            # out = torch.empty((input.shape[-2], self.marlin.s.shape[1]), dtype=input.dtype, device=input.device)
+            # mul(input, self.marlin.B, out, self.marlin.s, self.marlin.workspace,)
+            out = torch.empty((input.shape[-2], self.scales.shape[1]), dtype=input.dtype, device=input.device)
+            mul(input, self.qweight, out, self.scales, self.workspace,)
         elif comp_type == COMP_TYPE_NAME['w4a8_qserve']:
+            """ Online Quantization: A16 -> A8"""
             intput_shape = input.shape
             input = input.view(-1, intput_shape[-1])
             int_x = torch.empty_like(input, device='cuda', dtype=torch.int8)
             scale_x = torch.empty(input.shape[0], device='cuda', dtype=torch.float16)
             kairos_cuda_accel.quant_fp16_to_int8(int_x, input, scale_x)
-
+            """ Online Permute Packing: W4_awq -> W4_qserve"""
             tmp_weight = kairos_cuda_accel.trans_layout_c16_to_c8_awq(self.qweight, self.out_features, self.in_features)
-            
             out = torch.empty((input.shape[0], self.shape[0]), device='cuda', dtype=torch.float16)
-            omniserve_backend.qgemm_w4a8_per_group.gemm_forward_cuda(
-                        int_x,
-                        tmp_weight,
-                        self.qserve.s2_zeros,
-                        self.qserve.s2_scales,
-                        self.qserve.s1_scales,
-                        scale_x,
-                        out,
-                    )
-        # w8a8 kernel
+            omniserve_backend.qgemm_w4a8_per_group.gemm_forward_cuda(int_x, tmp_weight, self.qserve.s2_zeros, 
+                                                            self.qserve.s2_scales, self.qserve.s1_scales, scale_x, out, )
         elif comp_type == COMP_TYPE_NAME['w8a8']:
-            """Converter: W4 -> W8, A16 -> A8"""
+            """ Online Conversion: W4 -> W8"""
             tmp_weight = torch.empty(self.shape, dtype=torch.int8, device='cuda')
-            kairos_cuda_accel.dequant_interleaved_int4_to_int8(tmp_weight, self.qweight, 
-                                        self.scales_to8, self.scaled_zeros_to8, 128)
+            if self.packing == 'awq':
+                kairos_cuda_accel.dequant_interleaved_int4_to_int8(tmp_weight, self.qweight, 
+                                            self.scales_to8, self.scaled_zeros_to8, 128)
+            else: # marlin packing
+                kairos_cuda_accel.dequant_marlin_int4_to_int8(tmp_weight, self.qweight,
+                                            self.scales_to8, 128, True)
+            """ Online Quantization: A16 -> A8"""
             intput_shape = input.shape
             input = input.view(-1, intput_shape[-1])
             int_x = torch.empty_like(input, device='cuda', dtype=torch.int8)
@@ -191,7 +200,6 @@ class DynamicLinear(torch.nn.Module):
             """Perform Computation: W8A8 GEMM"""
             out = torch.empty((input.shape[0], self.shape[0]), device='cuda', dtype=torch.float16)
             awq_backend.w8a8_gemm_forward_cuda(int_x, tmp_weight, self.scales_1, scale_x, out)
-        # w16a16 kernel
         elif comp_type == COMP_TYPE_NAME['fp16']:
             """Converter: W4 -> W16"""
             tmp_weight = torch.empty(self.shape, dtype=torch.float16, device='cuda')
@@ -200,17 +208,51 @@ class DynamicLinear(torch.nn.Module):
             """Perform Computation: FP16 GEMM"""
             out = input @ tmp_weight.T
         # else: assert 0, print(f"Unkown comp_type_id: {comp_type}")
-
-        if self.bias is not None:
-            out += self.bias
-
+        out = out + self.bias if self.bias is not None else out
         """ CHECK CORRECTNESS REGION
         if torch.isnan(out).sum() > 0 or torch.isinf(out).sum() > 0:
             print(self.name, comp_type, torch.isnan(out).sum(), out)
             exit(0)
         """
+        return out.view(shape[0], shape[1], -1)
+
+    @torch.no_grad
+    def _forward(self, input:torch.Tensor, batch_token_len, comp_type) -> torch.Tensor:
+        if comp_type == COMP_TYPE_NAME['w4a16_gemv']:
+            out = awq_backend.gemv_forward_cuda_new( input, self.qweight, self.scales, self.scaled_zeros,
+                batch_token_len, self.out_features, self.in_features, self.group_size)
+        elif comp_type == COMP_TYPE_NAME['w4a16_gemm']:
+            out = awq_backend.gemm_forward_cuda_new(
+                input, self.qweight, self.scales, self.scaled_zeros)
+        elif comp_type == COMP_TYPE_NAME['w4a16_marlin']:
+            out = torch.empty((input.shape[-2], self.marlin.s.shape[1]), dtype=input.dtype, device=input.device)
+            mul(input, self.marlin.B, out, self.marlin.s, self.marlin.workspace,)
+        elif comp_type == COMP_TYPE_NAME['w4a8_qserve']:
+            intput_shape = input.shape
+            input = input.view(-1, intput_shape[-1])
+            int_x = torch.empty_like(input, device='cuda', dtype=torch.int8)
+            scale_x = torch.empty(input.shape[0], device='cuda', dtype=torch.float16)
+            kairos_cuda_accel.quant_fp16_to_int8(int_x, input, scale_x)
+            tmp_weight = kairos_cuda_accel.trans_layout_c16_to_c8_awq(self.qweight, self.out_features, self.in_features)
+            out = torch.empty((input.shape[0], self.shape[0]), device='cuda', dtype=torch.float16)
+            omniserve_backend.qgemm_w4a8_per_group.gemm_forward_cuda( int_x, tmp_weight, self.qserve.s2_zeros, 
+                self.qserve.s2_scales, self.qserve.s1_scales, scale_x, out, )
+        elif comp_type == COMP_TYPE_NAME['w8a8']:
+            tmp_weight = torch.empty(self.shape, dtype=torch.int8, device='cuda')
+            kairos_cuda_accel.dequant_interleaved_int4_to_int8(tmp_weight, self.qweight, self.scales_to8, self.scaled_zeros_to8, 128)
+            intput_shape = input.shape; input = input.view(-1, intput_shape[-1])
+            int_x = torch.empty_like(input, device='cuda', dtype=torch.int8)
+            scale_x = torch.empty(input.shape[0], device='cuda', dtype=torch.float16)
+            kairos_cuda_accel.quant_fp16_to_int8(int_x, input, scale_x)
+            out = torch.empty((input.shape[0], self.shape[0]), device='cuda', dtype=torch.float16)
+            awq_backend.w8a8_gemm_forward_cuda(int_x, tmp_weight, self.scales_1, scale_x, out)
+        elif comp_type == COMP_TYPE_NAME['fp16']:
+            tmp_weight = torch.empty(self.shape, dtype=torch.float16, device='cuda')
+            kairos_cuda_accel.dequant_interleaved_int4_to_fp16(tmp_weight, self.qweight, self.scales, self.scaled_zeros, 128)
+            out = input @ tmp_weight.T
+        out = out + self.bias if self.bias is not None else out
         return out
-    
+
     @torch.no_grad
     def _trans_weight_to_8(self):
         tmp_weight = torch.empty(self.shape, dtype=torch.int8, device='cuda')

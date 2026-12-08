@@ -183,17 +183,19 @@ class W4A16Linear_Marlin(nn.Module):
 
     @torch.no_grad
     def forward(self, A):
-        A = A.half()
-        C = torch.empty(A.shape[:-1] + (self.s.shape[1],), dtype=A.dtype, device=A.device)
+        shape = A.shape
+        A = A.view((-1, A.shape[-1])).half()
+        C = torch.empty((A.shape[-2], self.s.shape[1]), dtype=A.dtype, device=A.device)
+        # C = torch.empty(A.shape[:-1] + (self.s.shape[1],), dtype=A.dtype, device=A.device)
         mul(
-            A.view((-1, A.shape[-1])),
+            A,
             self.B,
-            C.view((-1, C.shape[-1])),
+            C, # C.view((-1, C.shape[-1])),
             self.s,
             self.workspace,
         )
         C = C + self.bias if self.bias is not None else C
-        return C
+        return C.view(shape[0], shape[1], -1)
 
 
 # Copied from https://github.com/IST-DASLab/marlin/pull/1

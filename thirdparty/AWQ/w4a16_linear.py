@@ -18,6 +18,7 @@ class W4A16Linear_AWQ(torch.nn.Module):
         weight      FP16 -> quantize -> INT4\\
         O = A @ deq(W) (FP16 GEMM) -> FP16\\
     """
+    @torch.no_grad
     def __init__(self, in_features, out_features, bias, device, group_size = -1):
         super().__init__()
         self.in_features  = in_features
@@ -34,12 +35,12 @@ class W4A16Linear_AWQ(torch.nn.Module):
                 (out_features//4, in_features),
                 dtype=torch.int16,
                 device=device))
-        self.register_buffer(
-            "scales",    torch.empty(
-                (h, out_features),**buffer_kwargs))
-        self.register_buffer(
-            "scaled_zeros",  torch.empty(
-                (h, out_features),**buffer_kwargs))
+        # self.register_buffer(
+        #     "scales",    torch.empty(
+        #         (h, out_features),**buffer_kwargs))
+        # self.register_buffer(
+        #     "scaled_zeros",  torch.empty(
+        #         (h, out_features),**buffer_kwargs))
         if bias:
             self.register_buffer(
                 "bias", torch.empty((out_features), **buffer_kwargs))
@@ -63,10 +64,9 @@ class W4A16Linear_AWQ(torch.nn.Module):
 
     @torch.no_grad
     def forward(self, input:torch.Tensor) -> torch.Tensor:
-        # input = input.to(torch.float16)
-        intput_shape = input.shape
-        input = input.reshape(-1, intput_shape[-1])
-        batch_token_len = input.shape[0]
+        shape = input.shape
+        input = input.view(-1, shape[-1])
+        batch_token_len = input.shape[-2]
         # batch_token_len = input.numel() // input.shape[-1]
         if batch_token_len <= 8:
             out = awq_backend.gemv_forward_cuda_new(
@@ -75,12 +75,9 @@ class W4A16Linear_AWQ(torch.nn.Module):
         else:
             out = awq_backend.gemm_forward_cuda_new(
                 input, self.qweight, self.scales, self.scaled_zeros)
-        if self.bias is not None:
-            out += self.bias
-            # out.add_(self.bias)
-        # if len(intput_shape) == 2: return out #DEBUG
-        return out.reshape(intput_shape[0], intput_shape[1], -1)
-        # return out.to(self.return_dtype)
+        out = out + self.bias if self.bias is not None else out
+        # if len(shape) == 2: return out #DEBUG
+        return out.view(shape[0], shape[1], -1)
 
     def extra_repr(self) -> str:
         return f"in_features={self.in_features}, out_features={self.out_features}, bias={self.bias is not None}"
@@ -90,7 +87,6 @@ class W4A16Linear_AWQ(torch.nn.Module):
 #     decoderLayers = model.model.layers  # Qwen2___5-7B 是28层堆叠的Qwen2DecoderLayer
 #     for layer_idx in tqdm.tqdm(range(len(decoderLayers)), desc="Quantize Model"):
 #         layer = decoderLayers[layer_idx]
-#         # 获取模型的线性层，建立名称->线性层的字典
 #         def get_name_linears(module):  
 #             return {name: m for name, m in module.named_modules() if isinstance(m, torch.nn.Linear)}
 #         name2linears = get_name_linears(layer)

@@ -2,23 +2,14 @@ mkdir log/
 mkdir log/end2end_batch/
 
 echo Test LLaMa-3-8B
-echo None | python -m kairos.main --model_type llama --full 1 > log/end2end_batch/None_llama.log
-echo W8A8Linear | python -m kairos.main --model_type llama > log/end2end_batch/W8A8Linear_llama.log
-echo W4A16Linear | python -m kairos.main --model_type llama > log/end2end_batch/W4A16Linear_llama.log
-echo W4A16Linear_Marlin | python -m kairos.main --model_type llama > log/end2end_batch/W4A16Linear_Marlin_llama.log
-echo W4A8Linear | python -m kairos.main --model_type llama > log/end2end_batch/W4A8Linear_llama.log
-echo W4A8Linear_QQQ | python -m kairos.main --model_type llama > log/end2end_batch/W4A8Linear_QQQ_llama.log
-echo DynamicLinear | python -m kairos.main --model_type llama > log/end2end_batch/DynamicLinear_llama.log
-echo Best-Static | python -m kairos.main --model_type llama > log/end2end_batch/Best-Static_llama.log
-echo SwitchLinear | python -m kairos.main_ablation --model_type llama > log/end2end_batch/SwitchLinear_llama.log
-
-# echo Test Qwen2.5-Instruct-7B
-# echo None | python -m kairos.main --model_type qwen --full 1 > log/end2end_batch/None_qwen.log
-# echo W8A8Linear | python -m kairos.main --model_type qwen > log/end2end_batch/W8A8Linear_qwen.log
-# echo W4A16Linear | python -m kairos.main --model_type qwen > log/end2end_batch/W4A16Linear_qwen.log
-# echo W4A16Linear_Marlin | python -m kairos.main --model_type qwen > log/end2end_batch/W4A16Linear_Marlin_qwen.log
-# echo W4A8Linear | python -m kairos.main --model_type qwen > log/end2end_batch/W4A8Linear_qwen.log
-# echo W4A8Linear_QQQ | python -m kairos.main --model_type qwen > log/end2end_batch/W4A8Linear_QQQ_qwen.log
-# echo DynamicLinear | python -m kairos.main --model_type qwen > log/end2end_batch/DynamicLinear_qwen.log
+python -m kairos.main --model_type llama --quant_strategy None --full 1 > log/end2end_batch/None_llama.log
+python -m kairos.main --model_type llama --quant_strategy W8A8Linear > log/end2end_batch/W8A8Linear_llama.log
+python -m kairos.main --model_type llama --quant_strategy W4A16Linear > log/end2end_batch/W4A16Linear_llama.log
+python -m kairos.main --model_type llama --quant_strategy W4A16Linear_Marlin > log/end2end_batch/W4A16Linear_Marlin_llama.log
+python -m kairos.main --model_type llama --quant_strategy W4A8Linear > log/end2end_batch/W4A8Linear_llama.log
+python -m kairos.main --model_type llama --quant_strategy W4A8Linear_QQQ > log/end2end_batch/W4A8Linear_QQQ_llama.log
+python -m kairos.main --model_type llama --quant_strategy DynamicLinear > log/end2end_batch/DynamicLinear_llama.log
+python -m kairos.main --model_type llama --quant_strategy Best-Static > log/end2end_batch/Best-Static_llama.log
+# python -m kairos.main_ablation --model_ty--quant_strategy SwitchLinear pe llama > log/end2end_batch/SwitchLinear_llama.log
 
 # python eval/show_end2end.py

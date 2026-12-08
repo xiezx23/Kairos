@@ -44,9 +44,8 @@ class DynamicLinear(torch.nn.Module):
     """
     prof = None
     @torch.no_grad
-    def __init__(self, in_features, out_features, bias, device, group_size):
+    def __init__(self, in_features, out_features, bias, device, group_size, enable_switching = True):
         super().__init__()
-        self.enable_accel = False
         self.return_dtype = torch.float16
         self.in_features  = in_features
         self.out_features = out_features
@@ -77,16 +76,17 @@ class DynamicLinear(torch.nn.Module):
         self.shape  = (out_features, in_features)
         self.pre_m = 0
         self.pre_comp_type = ''
+        self.enable_switching = enable_switching
     
     def init(self):
         """ Initial work for quantized model loaded from memory. """
         self.scale_f = self.scale_2_f.view(self.scale_1.shape[0], -1)*self.scale_1.view(-1,1)
     
     @classmethod
-    def from_module(cls, linear, device, return_dtype=torch.float16, init_only=False, name = ''):
+    def from_module(cls, linear, device, return_dtype=torch.float16, init_only=False, enable_switching = True, name = ''):
         q_linear = cls(
             linear.in_features, linear.out_features, 
-            linear.bias is not None, device, group_size = 128)
+            linear.bias is not None, device, group_size = 128, enable_switching = enable_switching)
         # q_linear.return_dtype = return_dtype
         # q_linear.name = name
         # q_linear.ori_weight = linear.weight.data.clone().T
@@ -136,7 +136,7 @@ class DynamicLinear(torch.nn.Module):
             out = awq_backend.gemv_forward_cuda_new(
                 input, self.qweight, self.scales, self.scaled_zeros,
                 batch_token_len, self.out_features, self.in_features, self.group_size)
-        elif comp_type == COMP_TYPE_NAME['w4a16_gemm']:
+        elif comp_type == COMP_TYPE_NAME['w4a16_gemm'] or not self.enable_switching:
             out = awq_backend.gemm_forward_cuda_new(
                 input, self.qweight, self.scales, self.scaled_zeros)
         # w8a8 kernel

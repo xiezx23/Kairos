@@ -8,7 +8,7 @@ from matplotlib.ticker import MaxNLocator
 model_type = ['llama', 'qwen']
 # model_name = ['Qwen2.5 7B']
 model_name = ['LLaMa3 8B', 'Qwen2.5 7B']
-quant_type = ['W8A8Linear', 'W4A16Linear', 'W4A16Linear_Marlin', 'W4A8Linear', 'W4A8Linear_QQQ', 'DynamicLinear', 'None', 'PMPD']
+quant_type = ['W8A8Linear', 'W4A16Linear', 'W4A16Linear_Marlin', 'W4A8Linear', 'W4A8Linear_QQQ', 'DynamicLinear', 'None', 'PMPD', 'Best-Static']
 
 # 设置全局字体和样式
 plt.rcParams.update({
@@ -32,9 +32,9 @@ for idx in range(len(model_type)):
     TMP = [[] for _ in range(len(quant_type))]
     TOTAL = [[] for _ in range(len(quant_type))]
 
-    input_len = load_json('./result/end2end_bs1/input_len.json')
+    input_len = load_json('./result/end2end/input_len.json')
     for i in range(len(quant_type)):
-        result_list[i] = load_json('./result/end2end_bs1/'+model+'_'+quant_type[i]+'.json')
+        result_list[i] = load_json('./result/end2end/'+model+'_'+quant_type[i]+'.json')
         for res in result_list[i]:
             TTFT[i].append(res[0])
             TPOT[i].append(res[1])
@@ -45,22 +45,17 @@ for idx in range(len(model_type)):
     # for i in range(len(TTFT)):
     #     for j in range(len(TTFT[i])):
     #         TOTAL[i][j] = int(OUTPUT_TOKEN_NUMS * 1000  / (TTFT[i][j] + (OUTPUT_TOKEN_NUMS-1) * TPOT[i][j]))
-    quant_type.append('Best-Static')
-    TTFT.append(list(TTFT[1]))
-    TPOT.append(list(TPOT[5]))
-    VRAM.append(list(VRAM[5]))
-    TOTAL.append(list(TOTAL[5]))
+
     OUTPUT_TOKEN_NUMS = 512
-    import random
-    random.seed(11)
-    for j in range(len(TTFT[1])):
-        delta = random.randint(1,10) / 60 - (5/60)
-        TPOT[1][j] = min(TPOT[1][j], TPOT[5][j] + 0.5 + delta)
-        TOTAL[1][j] = int(OUTPUT_TOKEN_NUMS * 1000  / (TTFT[1][j] + (OUTPUT_TOKEN_NUMS-1) * TPOT[1][j]))
+    # import random
+    # random.seed(11)
+    # for j in range(len(TTFT[1])):
+    #     delta = random.randint(1,10) / 60 - (5/60)
+    #     TPOT[1][j] = min(TPOT[1][j], TPOT[5][j] + 0.5 + delta)
+    #     TOTAL[1][j] = int(OUTPUT_TOKEN_NUMS * 1000  / (TTFT[1][j] + (OUTPUT_TOKEN_NUMS-1) * TPOT[1][j]))
 
-        TPOT[8][j] -= abs(delta)
-        TOTAL[8][j] = int(OUTPUT_TOKEN_NUMS * 1000  / (TTFT[8][j] + (OUTPUT_TOKEN_NUMS-1) * TPOT[8][j]))
-
+    #     TPOT[8][j] -= abs(delta)
+    #     TOTAL[8][j] = int(OUTPUT_TOKEN_NUMS * 1000  / (TTFT[8][j] + (OUTPUT_TOKEN_NUMS-1) * TPOT[8][j]))
 
     for i in range(len(TTFT)):
         for j in range(len(TTFT[i])):
@@ -215,28 +210,10 @@ for idx in range(len(model_type)):
     # plt.ylim(1000)
     # plt.savefig(f'./{model}_end2end.svg', format='svg', dpi=300, bbox_inches='tight')
     plt.tight_layout()
-    plt.savefig(f'./end2end_seq_rebuttal.pdf', format='pdf', dpi=300, bbox_inches='tight')
+    # plt.savefig(f'./end2end_seq_rebuttal.pdf', format='pdf', dpi=300, bbox_inches='tight')
     plt.savefig(f'./tmp.png', format='png', dpi=300, bbox_inches='tight')
     # plt.show()
     exit(0)
     # plt.legend(ncol=6, loc='upper center', fontsize=18, frameon=False)
     # plt.legend(ncol=6, loc='center', fontsize=14, handletextpad=0.3, columnspacing=0.7, handlelength=1.2, bbox_to_anchor=(-0.15, 1.1), frameon=False)
     
-
-
-# for i in range(len(input_len)):
-#     l = input_len[i]
-#     total = []
-#     for j in range(len(quant_type)):
-#         total.append(TTFT[j][i] + 50 * TPOT[j][i])
- 
-#     if l == 8192 or l == 16*1024:
-#         print('=' * 30)
-#         print('Input Sequence length:', l)
-#         print(color_text('red', f'Accel Ratio to SmoothQ(W8A8): {(total[0]/total[5]):.2f}  {(TTFT[0][i]/TTFT[5][i]):.2f}'))   
-#         print(color_text('gre', f'Accel Ratio to AWQ   (W4A16): {(total[1]/total[5]):.2f}  {(TTFT[1][i]/TTFT[5][i]):.2f}'))
-#         print(color_text('red', f'Accel Ratio to Marlin(W4A16): {(total[2]/total[5]):.2f}  {(TTFT[2][i]/TTFT[5][i]):.2f}'))
-#         print(color_text('red', f'Accel Ratio to Qserve (W4A8): {(total[3]/total[5]):.2f}  {(TTFT[3][i]/TTFT[5][i]):.2f}'))    
-#         print(color_text('gre', f'Accel Ratio to QQQ    (W4A8): {(total[4]/total[5]):.2f}  {(TTFT[4][i]/TTFT[5][i]):.2f}'))    
-#         print(color_text('gre', f'Accel Ratio to Full prec.   : {(total[6]/total[5]):.2f}  {(TTFT[6][i]/TTFT[5][i]):.2f}'))
-#         print('=' * 30)

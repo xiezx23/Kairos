@@ -112,7 +112,7 @@ void trans_layout_c16_to_c8_marlin(
 
 __global__ void __launch_bounds__(256, 2) trans_layout_kernel(
     const uint16_t* __restrict__ awq_packed,   // (N/4, K)  int16
-    int8_t*  __restrict__ qserve_packed,        // (N, K/2)  int8  <-- 修正: uint8_t -> int8_t
+    int8_t*  __restrict__ qserve_packed,        // (N, K/2)  int8
     int N, int K
 ) {
     const int idx = blockIdx.x * blockDim.x + threadIdx.x;
@@ -197,7 +197,7 @@ torch::Tensor trans_layout_c16_to_c8_awq(torch::Tensor awq_packed, int N, int K)
     trans_layout_kernel<<<blocks, threads>>>(
         reinterpret_cast<const uint16_t*>(awq_packed.data_ptr<int16_t>()),
         // awq_packed.data_ptr<uint16_t>(),
-        qserve_packed.data_ptr<int8_t>(),   // <-- 修正: uint8_t -> int8_t
+        qserve_packed.data_ptr<int8_t>(),
         N, K
     );
     return qserve_packed;

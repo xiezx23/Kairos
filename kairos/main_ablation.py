@@ -7,7 +7,7 @@ from utils.util import save_json, load_json, save_text
 from utils.perf_eval import InferModel, mem_monitor, eval_perf, eval_batch_perf, \
                             empty_cache, reset_peak_memory_stats, max_memory_allocated, eval_perf_v2, eval_perf_v3
 from utils.calibration import get_calibration_set, generate_random_token_sequence
-from utils.global_config import model_path_llama, model_path_qwen2, device, quant_strategy
+from utils.global_config import model_path_llama, model_path_qwen2, device, set_quant_strategy, get_quant_strategy
 from kairos.quant_model import quantize_model
 from kairos.smooth_scale import smooth_scale, apply_scale
 from utils.load_model import load_model_tokenizer
@@ -44,7 +44,8 @@ if __name__ == '__main__':
     else: assert 0, print('Unknown model:', args.model_type)
 
     print("Use Kairos Version 2")
-
+    quant_strategy = args.quant_strategy
+    set_quant_strategy(quant_strategy)
     if quant_strategy == 'DynamicLinear':
         DynamicLinear.prof = Profiler(shape_list)
         # prof_path = './tmp_prof/'

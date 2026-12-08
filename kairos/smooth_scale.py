@@ -9,7 +9,7 @@ from transformers.models.llama.modeling_llama import LlamaDecoderLayer, LlamaRMS
 from transformers.models.qwen2.modeling_qwen2 import Qwen2DecoderLayer, Qwen2RMSNorm
 
 from  utils.color_print import *
-from utils.global_config import quant_strategy
+from utils.global_config import get_quant_strategy
 from kairos.simu_quant import RealQuantLinearWithScale
 from kairos.quant_config import LinearQuantConfig
 from kairos.quant_model import set_op_by_name, get_name_linears
@@ -84,6 +84,7 @@ def _smooth_scale_block(layer, prev_op, child_name2quant:list, input,
         for name in child_name2quant:
             linear = name2linears[name]
             # NOTE: The q_config here must be the same as quant_model.
+            quant_strategy = get_quant_strategy()
             if quant_strategy == 'DynamicLinear':
                 q_config = LinearQuantConfig('W4A8Linear')
             else: q_config = LinearQuantConfig(quant_strategy)
