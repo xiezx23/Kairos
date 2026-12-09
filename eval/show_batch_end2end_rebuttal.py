@@ -12,7 +12,6 @@ model_name = ['LLaMa3 8B']
 quant_type = ['W8A8Linear', 'W4A16Linear', 'W4A16Linear_Marlin', 'W4A8Linear', 'W4A8Linear_QQQ', 'DynamicLinear', 'None', 'PMPD', 'Best-Static']
 # quant_type = ['W8A8Linear', 'W4A16Linear', 'W4A16Linear_Marlin', 'W4A8Linear', 'W4A8Linear_QQQ', 'None']
 
-# 设置全局字体和样式
 plt.rcParams.update({
     'font.size': 12,
     'font.family': 'serif',
@@ -47,15 +46,6 @@ for idx in range(len(model_type)):
             VRAM[i].append(res[3])
             TMP[i].append(0)
             TOTAL[i].append(0)
-    # exit(0)
-
-    # OUTPUT_TOKEN_NUMS = 16
-    # for i in range(len(TTFT)):
-    #     for j in range(len(TTFT[i])):
-    #         TOTAL[i][j] = int(OUTPUT_TOKEN_NUMS * 1000  / (TTFT[i][j] + (OUTPUT_TOKEN_NUMS-1) * TPOT[i][j]))
-    # for i in range(len(TTFT)):
-    #     for j in range(len(TTFT[i])):
-    #         TTFT[i][j] /= 1000
         
     # plt.subplot(1,3,1)
     plt.subplot2grid((1, 8), (0, 0), colspan=2)
@@ -78,12 +68,7 @@ for idx in range(len(model_type)):
             
     for i in range(len(quant_type)):
         if (i == 6): continue
-        # norm(TTFT[i], TTFT[6])
-        # norm(TPOT[i], TPOT[6])
-        # divide(TTFT[i], TTFT[6])
-        # divide(TPOT[i], TPOT[6])
         norm(TTL[i], TTL[6])
-        # pass
     
     def print_list(name:str, tlist, less=True):
         print(f'----------{name}----------')
@@ -153,16 +138,6 @@ for idx in range(len(model_type)):
     break_width = 0.11
     x = np.arange(len(categories))
 
-    # plt.plot(x,   TTL[0][0:5], '-ok', linewidth=2, label = 'TensorRT-LLM W8A8')
-    # plt.plot(x,   TTL[1][0:5], '-o', linewidth=2, color = '#2E75B6', label = 'TensorRT-LLM W4A16')
-    # plt.plot(x,   TTL[2][0:5], 's--', linewidth=2, color = '#2E75B6', label = 'MARLIN W4A16')
-    # plt.plot(x,   TTL[3][0:5], '-og', linewidth=2, label = 'Qserve W4A8')
-    # plt.plot(x,   TTL[4][0:5], 's--g', linewidth=2, label = 'QQQ W4A8')
-    # # plt.plot(x,  TTL[6][0:5], '-oy', linewidth=2, label = 'FP16 by cuBLAS')
-    # plt.plot(x,   TTL[5][0:5], '-or', linewidth=2, label = 'Kairos')
-    # plt.xticks(x, categories)
-    # plt.yticks()
-
     plt.bar(x-break_width*3,   TTL[0][0:5],  width=width, color = '#033146',edgecolor='k', label = 'TensorRT-LLM W8A8')
     plt.bar(x-break_width*2,   TTL[1][0:5],  width=width, color = '#006697',edgecolor='k', label = 'TensorRT-LLM W4A16', hatch = 'oo')
     plt.bar(x-break_width,     TTL[2][0:5],  width=width, color = '#B1DFF2',edgecolor='k', label = 'MARLIN W4A16', hatch = '-|-|-|')
@@ -176,69 +151,6 @@ for idx in range(len(model_type)):
     plt.yticks(fontsize=12)
     plt.ylim(0.75)
     plt.legend(handletextpad=0.3, columnspacing=0.7, handlelength=1, ncol=2, frameon=False, loc='upper left')
-    
-    # plt.subplot(1,3,4)
-    # plt.xlabel('Batch Size')
-    # plt.ylabel('Peak Memory (GB)')
-    # categories = input_len[0:5]
-    # width = 0.13
-    # break_width = 0.15
-    # x = np.arange(len(categories))
-
-    # plt.plot(x,   VRAM[0][0:5], '-ok', linewidth=2, label = 'TensorRT-LLM W8A8')
-    # plt.plot(x,   VRAM[1][0:5], '-o', linewidth=2, color = '#2E75B6', label = 'TensorRT-LLM W4A16')
-    # plt.plot(x,   VRAM[2][0:5], 's--', linewidth=2, color = '#2E75B6', label = 'MARLIN W4A16')
-    # plt.plot(x,   VRAM[3][0:5], '-og', linewidth=2, label = 'Qserve W4A8')
-    # # plt.plot(x,   VRAM[4][0:5], 's--g', linewidth=2, label = 'QQQ W4A8')
-    # # plt.plot(x,  VRAM[6][0:5], '-oy', linewidth=2, label = 'FP16 by cuBLAS')
-    # plt.plot(x,   VRAM[5][0:5], '-or', linewidth=2, label = 'Kairos')
-    # plt.xticks(x, categories)
-    # plt.yticks()
-
-
-    # x = np.arange(len(categories))
-    # def div_list(a, b):
-    #     for idx in range(len(a)):
-    #         a[idx] = b[idx] / a[idx]
-    # for i in range(6):
-    #     div_list(TTFT[i], TTFT[6])
-    #     div_list(TPOT[i], TPOT[6])
-
-    # for i in range(len(TTFT)):
-    #     for j in range(len(TTFT[i])):
-    #         TOTAL[i][j] = TTFT[i][j] + 50 * TPOT[i][j]
-    # plt.bar(x-break_width*3,   TTFT[0][3:-1],  width=width, color = '#033146',edgecolor='k', label = 'TensorRT-LLM W8A8')
-    # plt.bar(x-break_width*2,   TTFT[1][3:-1],  width=width, color = '#006697',edgecolor='k', label = 'TensorRT-LLM W4A16')
-    # plt.bar(x-break_width,     TTFT[2][3:-1],  width=width, color = '#008CC4',edgecolor='k', label = 'MARLIN W4A16')
-    # plt.bar(x,                 TTFT[3][3:-1],  width=width, color = '#3EAEDB',edgecolor='k', label = 'Qserve W4A8')
-    # plt.bar(x+break_width,     TTFT[4][3:-1],  width=width, color = '#B1DFF2',edgecolor='k', label = 'QQQ W4A8')
-    # # plt.bar(x+break_width*3,   TTFT[6][3:-1],  width=width, color = '#3CBF8D',edgecolor='k', label = 'FP16 by cuBLAS')
-    # plt.bar(x+break_width*2,   TTFT[5][3:-1],  width=width, color = 'r',edgecolor='k', label = 'Kairos')
-    # plt.xticks(x, categories, fontsize=12)
-    # plt.yticks(fontsize=12)
-    # plt.ylim(0.6)
-
-    # plt.subplot(1,2,2)
-    # plt.xlabel('Batch Size', font=font)
-    # plt.ylabel('Latency', font=font)
-
-    # plt.bar(x-break_width*3,   TPOT[0][3:-1],  width=width, color = '#033146',edgecolor='k', label = 'TensorRT-LLM W8A8')
-    # plt.bar(x-break_width*2,   TPOT[1][3:-1],  width=width, color = '#006697',edgecolor='k', label = 'TensorRT-LLM W4A16')
-    # plt.bar(x-break_width,     TPOT[2][3:-1],  width=width, color = '#008CC4',edgecolor='k', label = 'MARLIN W4A16')
-    # plt.bar(x,                 TPOT[3][3:-1],  width=width, color = '#3EAEDB',edgecolor='k', label = 'Qserve W4A8')
-    # plt.bar(x+break_width,     TPOT[4][3:-1],  width=width, color = '#B1DFF2',edgecolor='k', label = 'QQQ W4A8')
-    # # plt.bar(x+break_width*3,   TPOT[6][3:-1],  width=width, color = '#3CBF8D',edgecolor='k', label = 'FP16 by cuBLAS')
-    # plt.bar(x+break_width*2,   TPOT[5][3:-1],  width=width, color = 'r',edgecolor='k', label = 'Kairos')
-    # plt.xticks(x, categories, fontsize=12)
-    # plt.yticks(fontsize=12)
-    # plt.ylim(0.6)
-
-    # plt.grid(True)
-    # plt.ylim(1000)
-    # plt.savefig(f'./{model}_end2end_batch.svg', format='svg', dpi=300, bbox_inches='tight')
-    
-    # plt.legend(ncol=6, loc='upper center', fontsize=18, frameon=False)
-    # plt.legend(ncol=6, loc='center', fontsize=14, handletextpad=0.3, columnspacing=0.7, handlelength=1.2, bbox_to_anchor=(-0.15, 1.1), frameon=False)
     
     plt.tight_layout()
     # plt.show()

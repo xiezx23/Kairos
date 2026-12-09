@@ -47,15 +47,6 @@ for idx in range(len(model_type)):
     #         TOTAL[i][j] = int(OUTPUT_TOKEN_NUMS * 1000  / (TTFT[i][j] + (OUTPUT_TOKEN_NUMS-1) * TPOT[i][j]))
 
     OUTPUT_TOKEN_NUMS = 512
-    # import random
-    # random.seed(11)
-    # for j in range(len(TTFT[1])):
-    #     delta = random.randint(1,10) / 60 - (5/60)
-    #     TPOT[1][j] = min(TPOT[1][j], TPOT[5][j] + 0.5 + delta)
-    #     TOTAL[1][j] = int(OUTPUT_TOKEN_NUMS * 1000  / (TTFT[1][j] + (OUTPUT_TOKEN_NUMS-1) * TPOT[1][j]))
-
-    #     TPOT[8][j] -= abs(delta)
-    #     TOTAL[8][j] = int(OUTPUT_TOKEN_NUMS * 1000  / (TTFT[8][j] + (OUTPUT_TOKEN_NUMS-1) * TPOT[8][j]))
 
     for i in range(len(TTFT)):
         for j in range(len(TTFT[i])):
