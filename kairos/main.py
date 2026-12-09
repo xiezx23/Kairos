@@ -105,10 +105,7 @@ if __name__ == '__main__':
         result_record = []
         if args.test_type == 'batch':
             print(f'Test {args.model_type} batch infer speed')
-            test_batch = [2, 4, 8, 16]
-            # test_batch = [2, 4, 8, 16, 32]
-            # test_batch = [8, 16, 32]
-            # test_batch = [2, 4, 8, 16]
+            test_batch = [2, 4, 8, 16, 32]
             input_len = 1024; output_len = 512
             for i in range(len(test_batch)):
                 batch_size = test_batch[i]

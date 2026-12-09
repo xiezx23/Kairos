@@ -84,10 +84,19 @@ class Profiler:
 def test_perf(proj_name, K, N, bias):
     torchLinear = torch.nn.Linear(in_features=K, out_features=N, bias=bias, dtype=torch.float16).cuda()
     dlinear  = DynamicLinear.from_module(torchLinear, 'cuda')
+    
+    from thirdparty.AutoGPTQ.w4a16_linear import W4A16Linear_Marlin
+    marlin_linear = W4A16Linear_Marlin.from_module(torchLinear, 'cuda')
+    from thirdparty.Qserve.w4a8_linear import W4A8Linear
+    qserve_linear = W4A8Linear.from_module(linear, device, init_only)
+    dlinear.marlin = marlin_linear
+    dlinear.qserve = qserve_linear
+
     # Input Dimension M Sampling
     input_len = [1, 2, 4, 8, 16, 24, 32, 48, 64, 128, 256, 512] + \
                 [i for i in range(1024, 1024*8, 1024)] +\
                 [i for i in range(1024*8, 1024*32, 2048)] 
+    # input_len = [1, 2, 4, 8, 16, 24, 32, 48, 64, 128, 256, 512]
     # input_len = \
     #     [i for i in range(1, 16, 1)] + \
     #     [i for i in range(16, 2048, 32)] + \
@@ -136,12 +145,13 @@ def test_perf(proj_name, K, N, bias):
     mar_sum_latency = sum(recordList_1[3])
     if awq_sum_latency <= mar_sum_latency:
         default = 'awq_packing'
+        dlinear.packing = 'awq'
         skip_comp = [3]
     else: 
         default = 'mar_packing'
-        skip_comp = [1, 2, 5]
+        dlinear = DynamicLinear.from_module(torchLinear, 'cuda', packing = 'marlin')
+        skip_comp = [0, 1, 2, 5]
     print(f"Default Kernel for ({N}, {K}) : {default}")
-
 
     recordList = [[] for _ in range(len(comp_type_list))]
     perf_list = []  # record the best comp_type for each m.
@@ -150,7 +160,7 @@ def test_perf(proj_name, K, N, bias):
         if print_flag:
             print('input M: ', m)
             print(f'K: {K} N: {N} Bias:{bias}')
-        input_tensor = torch.randn((1, m, K), dtype=torch.float16, device = 'cuda')
+        input_tensor = torch.randn((m, K), dtype=torch.float16, device = 'cuda')
         # TEST DYNAMIC LINEAR
         best_t = 1e10; best_comp = ''
         orig_t = 1e10; orig_comp = ''

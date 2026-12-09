@@ -1,4 +1,3 @@
-# plot_workload_distribution.py
 import argparse
 import numpy as np
 import pandas as pd
@@ -17,7 +16,6 @@ def load_batch_csv(path):
     return df
 
 def make_bins(tokens, log_x, n_bins=40):
-    """根据 X 轴刻度类型生成合适的 bins。"""
     x_max = max(float(tokens.max()), 1.0)
     x_min = max(float(tokens.min()), 1.0)
     if log_x:
@@ -27,7 +25,6 @@ def make_bins(tokens, log_x, n_bins=40):
 
 def format_stats_text(tokens, batch_size, is_pure_prefill,
                       is_pure_decode, is_mixed):
-    """把统计信息格式化为多行字符串，用于在图中显示。"""
     pcts = [50, 75, 90, 95, 99]
     token_pcts = {p: int(np.percentile(tokens, p)) for p in pcts}
     bs_pcts = {p: int(np.percentile(batch_size, p)) for p in pcts}
@@ -67,10 +64,9 @@ def plot_workload(df, out_prefix="workload", log_x=True,
     bins = make_bins(tokens, log_x=log_x)
 
     # ============================================================
-    # 图 1：batch_num_tokens 直方图
+    # batch_num_tokens 直方图
     # ============================================================
     if break_y:
-        # -------- broken y-axis 版本 --------
         counts, _ = np.histogram(tokens, bins=bins)
         max_count = counts.max()
 
@@ -79,7 +75,7 @@ def plot_workload(df, out_prefix="workload", log_x=True,
         if y_break_high is None:
             y_break_high = max_count * 0.5
 
-        fig = plt.figure(figsize=(5, 4.7))
+        fig = plt.figure(figsize=(4, 4.5))
         gs = fig.add_gridspec(2, 1, hspace=0.13, height_ratios=[1, 1])
         ax_top = fig.add_subplot(gs[0, 0])
         ax_bot = fig.add_subplot(gs[1, 0], sharex=ax_top)
@@ -109,23 +105,20 @@ def plot_workload(df, out_prefix="workload", log_x=True,
         ax_bot.plot((1 - d, 1 + d), (1 - d, 1 + d), **kwargs)
 
         ax_bot.set_xlabel("batch_num_tokens")
-                        #   + (" (log scale)" if log_x else " (linear scale)"))
         ax_top.set_ylabel("Number of iterations")
-        # ax_top.set_title("Distribution of total tokens per iteration "
-                        #  "(broken y-axis)")
 
-        # ax_bot.text(
-        #     0.45, 1.8, stats_text,
-        #     transform=ax_bot.transAxes,
-        #     ha="left", va="top",
-        #     fontsize=12, family="monospace",
-        #     bbox=dict(boxstyle="round,pad=0.35",
-        #               facecolor="white", edgecolor="gray", alpha=0.85),
-        # )
+        ax_bot.text(
+            0.3, 1.8, stats_text,
+            transform=ax_bot.transAxes,
+            ha="left", va="top",
+            fontsize=12, family="monospace",
+            bbox=dict(boxstyle="round,pad=0.35",
+                      facecolor="white", edgecolor="gray", alpha=0.85),
+        )
 
         fig.tight_layout()
         fig.savefig(f"{out_prefix}_hist_tokens.png", dpi=150)
-        fig.savefig(f"{out_prefix}_hist_tokens.pdf", dpi=150)
+        # fig.savefig(f"{out_prefix}_hist_tokens.pdf", dpi=150)
         plt.close(fig)
 
     else:
@@ -178,7 +171,7 @@ def plot_workload(df, out_prefix="workload", log_x=True,
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out_prefix", default="images/ablation/workload")
+    ap.add_argument("--out_prefix", default="eval_result/fig_15(a)_vidur_workload")
     ap.add_argument("--linear_x", action="store_true",
                     help="Use linear x-axis instead of log")
     ap.add_argument("--break_y", action="store_true",
@@ -192,7 +185,7 @@ def main():
                     help="Use log scale on the y-axis (non-broken mode).")
     args = ap.parse_args()
 
-    path = "/data/xiezx/workspace/vidur/simulator_output/Orca_qps3_128_code/batch_metrics.csv"
+    path = "vidur_simulator_output/Orca_qps3_128_code/batch_metrics.csv"
     df = load_batch_csv(path)
     plot_workload(
         df,

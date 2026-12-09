@@ -71,6 +71,12 @@ elif model_type == 'vit':
     base_m = 197
     shape_list = [(768, 768), (2304, 768), (3072, 768), (768, 3072)] 
     corresponding_fig = 'fig_10(a)_'
+elif model_type == 'llama70':
+    preheat_time = 200; n = 500
+    save_path = 'tmp/llama70_single_linear_perf_test.pt'
+    prof_path = './prof_llama70/'
+    shape_list = [(1024 , 8192), (8192, 8192), (8192, 28672), (28672, 8192)] # Llama-3 70B
+    corresponding_fig = ''
 else: assert 0, print('Unknown model:', model_type)
 # elif model_type == 'bert':
 #     preheat_time = 100; n = 300
@@ -79,20 +85,16 @@ else: assert 0, print('Unknown model:', model_type)
 #     base_m = 197
 #     shape_list = [(768, 768), (2304, 768), (3072, 768), (768, 3072)] 
 #     corresponding_fig = 'fig_10(x)_'
-# elif model_type == 'llama70':
-#     preheat_time = 200; n = 500
-#     save_path = 'tmp/llama70_single_linear_perf_test.pt'
-#     prof_path = './prof_llama70/'
-#     shape_list = [(1024 , 8192), (8192, 8192), (8192, 28672), (28672, 8192)] # Llama-3 70B
-#     corresponding_fig = 'fig_10(x)_'
 
 
-DynamicLinear.prof = Profiler(shape_list)
 if args.profiling: # profiling the LUT
+    DynamicLinear.prof = Profiler(shape_list)
     DynamicLinear.prof.profiling()
     DynamicLinear.prof.save(prof_path)
-else:
-    DynamicLinear.prof.load(prof_path)
+    exit(0)
+
+DynamicLinear.prof = Profiler(shape_list)
+DynamicLinear.prof.load(prof_path)
 
 record = [[] for i in range(len(kernel_name_list))]
 
@@ -148,12 +150,10 @@ def test(proj_name, K, N, bias):
 if __name__ == '__main__':
     w_shape_proj = ['k_proj, v_proj', 'q_proj',
                 'o_proj', 'gate_proj, up_proj', 'down_proj']
-    # w_shape = [(1024, 4096), (4096, 4096), (4096, 14336), (14336, 4096)] # Llama-3 8B
     w_shape = shape_list
     if REPLAY_RESULT != 1:
         for i in range(len(w_shape)):
             print('-'*20)
-            print(w_shape_proj[i])
             s = w_shape[i]
             test(w_shape_proj[i], s[1], s[0], False)
             print('#' * 30)
@@ -228,5 +228,5 @@ if __name__ == '__main__':
     
     # plt.savefig('result/single_qlinear_'+model_type+'.svg', dpi=150)
     # plt.show()
-    plt.savefig('tmp/'+corresponding_fig+'_single_linear_perf_'+model_type+'.png', dpi=150)
+    plt.savefig('eval_result/'+corresponding_fig+'_single_linear_perf_'+model_type+'.png', dpi=150)
     exit(0)

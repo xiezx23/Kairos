@@ -20,7 +20,7 @@ from kairos.dynamic_linear_v2 import DynamicLinear
 from kairos.perf_profiler_v2 import Profiler
 
 SAVE_REUSLT    = 1
-REPLAY_RESULT  = 1
+REPLAY_RESULT  = 0
 PROFILING      = 0
 
 # 设置全局字体和样式
@@ -42,7 +42,7 @@ input_len = []
 repeat_times = []
 
 import pandas as pd
-path = "/data/xiezx/workspace/vidur/simulator_output/Orca_qps3_128_code/batch_metrics.csv"
+path = "vidur_simulator_output/Orca_qps3_128_code/batch_metrics.csv"
 df = pd.read_csv(path)
 df.columns = [c.strip() for c in df.columns]
 # 每个 iteration 的 M
@@ -57,7 +57,7 @@ for m, cnt in counts.items():
 kernel_name_list = ['Pytorch   FP16','Qserve    W4A8','QQQ       W4A8', 'AWQ      W4A16', 'Marlin   W4A16', 'SmoothQ   W8A8', 'Dynamic Linear']
 
 preheat_time = 100; n = 500
-save_path = 'llama_best_static.pt'
+save_path = 'tmp/llama_best_static.pt'
 # shape_list = [(4096, 14336), (14336, 4096)] # Llama-3 8B
 shape_list = [(1024, 4096), (4096, 4096), (4096, 14336), (14336, 4096)] # Llama-3 8B
 
@@ -73,14 +73,13 @@ from kairos.switch_linear import SwitchLinear
 from kairos.perf_profiler_keep_all import Profiler
 prof_path = './prof_llama_keep_all/'
 SwitchLinear.prof = Profiler(shape_list)
+SwitchLinear.prof.profiling()
+SwitchLinear.prof.save(prof_path)
 SwitchLinear.prof.load(prof_path)
 # COMP_TYPE_NAME = {'w4a16_gemm':0, 'w4a16_gemv':1, 'w8a8':2,\
 #                 #    'w8a16_gemm':3, 'w8a16_gemv':4, \
 #                 'fp16':5, 'w4a16_marlin': 6, 'w4a8_qserve':7}
 idx2type = {0:3, 1:3, 2:5, 5:0, 6:4, 7:1}
-
-# SwitchLinear.prof.profiling()
-# SwitchLinear.prof.save(prof_path)
 
 record = [[] for i in range(len(kernel_name_list))]
 
@@ -99,7 +98,7 @@ def test(proj_name, K, N, bias):
     qlinear_w4a8_qqq     = W4A8Linear_QQQ.from_module(torchLinear)
     qlinear_w4a16_awq    = W4A16Linear_AWQ.from_module(torchLinear, 'cuda')
     qlinear_w4a16_marlin = W4A16Linear_Marlin.from_module(torchLinear)
-    qlinear_w8a8_awq     = W8A8Linear.from_module(torchLinear, 'cuda', backend='awq')
+    qlinear_w8a8_awq     = W8A8Linear.from_module(torchLinear, 'cuda')
     dlinear  = DynamicLinear.from_module(torchLinear, 'cuda')
     
     print_flag = True
@@ -107,10 +106,12 @@ def test(proj_name, K, N, bias):
     with timer('W4 -> W8 ', n=n, recordList=tmp_list, print_flag=print_flag):
         for _ in range(n):
             dlinear._trans_weight_to_8()
-    with timer('W4 -> W16', n=n, recordList=tmp_list, print_flag=print_flag):
-        for _ in range(n):
-            dlinear._trans_weight_to_16()
-    t_4to8 = tmp_list[0]; t_4to16 = tmp_list[1]
+    if dlinear.packing == 'awq':
+        with timer('W4 -> W16', n=n, recordList=tmp_list, print_flag=print_flag):
+            for _ in range(n):
+                dlinear._trans_weight_to_16()
+        t_4to16 = tmp_list[1]
+    t_4to8 = tmp_list[0]
 
     linear_list = [torchLinear, qlinear_w4a8_qserve, qlinear_w4a8_qqq, qlinear_w4a16_awq, qlinear_w4a16_marlin, qlinear_w8a8_awq, dlinear]
 
@@ -164,20 +165,18 @@ def detect_memory(proj_name, K, N, bias):
     qlinear_w4a8_qqq     = W4A8Linear_QQQ.from_module(torchLinear)
     qlinear_w4a16_awq    = W4A16Linear_AWQ.from_module(torchLinear, 'cuda')
     qlinear_w4a16_marlin = W4A16Linear_Marlin.from_module(torchLinear)
-    qlinear_w8a8_awq     = W8A8Linear.from_module(torchLinear, 'cuda', backend='awq')
+    qlinear_w8a8_awq     = W8A8Linear.from_module(torchLinear, 'cuda')
     dlinear  = DynamicLinear.from_module(torchLinear, 'cuda')
     linear_list = [torchLinear, qlinear_w4a8_qserve, qlinear_w4a8_qqq, qlinear_w4a16_awq, qlinear_w4a16_marlin, qlinear_w8a8_awq, dlinear]
 
     module_size_list = []
     for l_idx in range(len(linear_list)):
         linear_list[l_idx]=linear_list[l_idx].cpu()
-        with memory_detecter(f'Model Size: {kernel_name_list[l_idx]}', module_size_list):
+        with memory_detecter(f'Linear Size: {kernel_name_list[l_idx]}', module_size_list):
             linear_list[l_idx]=linear_list[l_idx].cuda()
     return module_size_list
 
 if __name__ == '__main__':
-    # w_shape_proj = ['k_proj, v_proj', 'q_proj',
-    #             'o_proj', 'gate_proj, up_proj', 'down_proj']
     w_shape_proj = ['k_proj, v_proj', 'q_proj, o_proj', 'gate_proj, up_proj', 'down_proj']
     # w_shape = [(1024, 4096), (4096, 4096), (4096, 14336), (14336, 4096)] # Llama-3 8B
     w_shape = shape_list
@@ -203,14 +202,6 @@ if __name__ == '__main__':
         record = torch.load(save_path)
         conversion_record = torch.load('./tmp/conversion_record.pt')
         module_size = torch.load('./tmp/module_size.pt')
-    
-    """Print Memory Usage of Linear Layer"""
-    # for i in range(len(w_shape)):
-    #     print('-'*20)
-    #     print(w_shape_proj[i])
-    #     for j in range(len(module_size[i])):
-    #         print(f'Module Size: {kernel_name_list[j]}: {module_size[i][j]} MB')
-    # exit(0)
 
     sum_lat = []; sum_mem = []
     for shape_idx in range(4):
@@ -259,7 +250,7 @@ if __name__ == '__main__':
             oracle_latency += (min_lat)*repeat_times[m]
             simple_policy_latency += min(record[3][shape_idx][m], record[5][shape_idx][m])*repeat_times[m]
 
-        dynamic_memory = module_size[shape_idx][6] / 1.9
+        dynamic_memory = module_size[shape_idx][6]
         oracle_memory = 0; lut_memory = 0
         for i in oracle_target:
             oracle_memory += module_size[shape_idx][i]
@@ -295,11 +286,23 @@ if __name__ == '__main__':
         sum_lat.append(sum_lat_per_shape)
         sum_mem.append(sum_mem_per_shape)
     
-    print("#"*30)
+    print("="*15+'FINAL REPORT'+'='*15)
+    print('    METHOD    :   Total Time (Mem. Usage)')
     object_name_list =   ['Pytorch   FP16', 'Qserve    W4A8', 'QQQ       W4A8', 'AWQ      W4A16', 'Marlin   W4A16', 'SmoothQ   W8A8', \
-                          'Dynamic Linear', 'Oracle        ', 'LUT Selection ', 'Static-Best   ', 'Simple-Policy ', 'Convert Cost  ']
+                          'Kairos        ', 'Oracle        ', 'LUT Selection ', 'Static-Best   ', 'Simple-Policy ', 'Convert Cost  ']
+    layer_time = []; layer_mem = []
     for i in range(len(sum_lat[0])):
-        decode_layer_latency = sum_lat[0][i]*2 + sum_lat[1][i]*2 + sum_lat[2][i]*2 + sum_lat[3][i]
-        decode_layer_memory = sum_mem[0][i]*2 + sum_mem[1][i]*2 + sum_mem[2][i]*2 + sum_mem[3][i]
-        print(f'{object_name_list[i]}: {decode_layer_latency:10.4f} ({decode_layer_memory*32/1024:6.2f} GB)')
+        decode_layer_latency = (sum_lat[0][i]*2 + sum_lat[1][i]*2 + sum_lat[2][i]*2 + sum_lat[3][i]) * 32/1000
+        decode_layer_memory = (sum_mem[0][i]*2 + sum_mem[1][i]*2 + sum_mem[2][i]*2 + sum_mem[3][i]) * 32/1024
+        layer_time.append(decode_layer_latency)
+        layer_mem.append(decode_layer_memory)
+        print(f'{object_name_list[i]}: {decode_layer_latency:10.4f} s ({decode_layer_memory:6.2f} GB)')
+
+    DRAW_FIGURE = True
+    if DRAW_FIGURE:
+        from eval.draw_scatter_tradeoff import draw_fig15_b
+        draw_fig15_b(layer_time[0:-1], layer_mem)
+
+        from eval.draw_ablation_bar import draw_fig15_c
+        draw_fig15_c(layer_time[0:-1], layer_time[-1])
     exit(0)

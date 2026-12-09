@@ -23,6 +23,7 @@ plt.rcParams.update({
     'font.family': 'serif',
     'text.usetex': False,  # 如果系统支持 LaTeX 可改为 True
     'figure.dpi': 150,
+    # 'figure.figsize': (12, 8)
     'figure.figsize': (8, 5)
 })
 
@@ -40,40 +41,26 @@ kernel_name_list = ['Pytorch   FP16','Qserve    W4A8','QQQ       W4A8', 'AWQ    
 
 args = parser.parse_args()
 model_type = args.model_type
-if model_type == 'qwen':
-    save_path = 'qwen_com_qlinear.pt'
-    prof_path = './prof_qwen/'
-    shape_list = [(512, 3584), (3584, 3584), (3584, 18944), (18944, 3584)] # Qwen2.5 7B
-elif model_type == 'llama':
-    save_path = 'llama_com_qlinear.pt'
+if model_type == 'llama':
+    save_path = 'tmp/llama_com_qlinear.pt'
     prof_path = './prof_llama/'
     shape_list = [(1024, 4096), (4096, 4096), (4096, 14336), (14336, 4096)] # Llama-3 8B
+    corresponding_fig = 'fig_12(a)_'
 elif model_type == 'llama70':
-    save_path = 'llama70_com_qlinear.pt'
+    save_path = 'tmp/llama70_com_qlinear.pt'
     prof_path = './prof_llama70/'
     shape_list = [(1024 , 8192), (8192, 8192), (8192, 28672), (28672, 8192)] # Llama-3 70B
-elif model_type == 'conformer':
-    save_path = 'conformer_com_qlinear.pt'
-    prof_path = './prof_conformer/'
-    base_m = 50
-    shape_list = [(2048, 256), (256, 2048), (256, 256), (512, 256)] 
-    # shape_list = [(2048, 256), (256, 2048), (256, 256), (512, 256), (5000, 256)] 
-elif model_type == 'vit':
-    save_path = 'vit_com_qlinear.pt'
-    prof_path = './prof_vit/'
-    base_m = 197
-    shape_list = [(768, 768), (2304, 768), (3072, 768), (768, 3072)] 
-elif model_type == 'bert':
-    save_path = 'bert_com_qlinear.pt'
-    prof_path = './prof_bert/'
-    base_m = 197
-    shape_list = [(768, 768), (2304, 768), (3072, 768), (768, 3072)] 
+    corresponding_fig = 'fig_12(c)_'
 else: assert 0, print('Unknown model:', model_type)
 
+if args.profiling: # profiling the LUT
+    DynamicLinear.prof = Profiler(shape_list)
+    DynamicLinear.prof.profiling()
+    DynamicLinear.prof.save(prof_path)
+
 DynamicLinear.prof = Profiler(shape_list)
-# DynamicLinear.prof.profiling()
-# DynamicLinear.prof.save(prof_path)
 DynamicLinear.prof.load(prof_path)
+
 comp_type_list = ['W4A16 GEMM', 'W4A16 GEMV', 'W8A8 GEMM', 'w8a16_gemm', 'w8a16_gemv', 'FP16 GEMM']
 
 record = [[] for i in range(len(kernel_name_list))]
@@ -93,7 +80,7 @@ def test(proj_name, K, N, bias):
     qlinear_w4a8_qqq     = W4A8Linear_QQQ.from_module(torchLinear)
     qlinear_w4a16_awq    = W4A16Linear_AWQ.from_module(torchLinear, 'cuda')
     qlinear_w4a16_marlin = W4A16Linear_Marlin.from_module(torchLinear)
-    qlinear_w8a8_awq     = W8A8Linear.from_module(torchLinear, 'cuda', backend='awq')
+    qlinear_w8a8_awq     = W8A8Linear.from_module(torchLinear, 'cuda')
     dlinear  = DynamicLinear.from_module(torchLinear, 'cuda')
 
     print_flag = True
@@ -134,7 +121,7 @@ if __name__ == '__main__':
                 'o_proj', 'gate_proj, up_proj', 'down_proj']
     # w_shape = [(1024, 4096), (4096, 4096), (4096, 14336), (14336, 4096)] # Llama-3 8B
     w_shape = shape_list
-    if 0:
+    if 1:
         for i in range(len(w_shape)):
             print('-'*20)
             print(w_shape_proj[i])
@@ -218,10 +205,10 @@ if __name__ == '__main__':
     plt.bar(p + 0.5*width, sum_lat[5][1:5],  width, label='W8A8 (SmoothQuant)',  color='#abd9e9')
     plt.bar(p + 1.5*width, sum_lat[6][1:5],       width, label='Kairos',         color='#d7191c')
     # plt.bar(p + 2.5*width, BSL[1:5],       width, label='BSL',         color='g')
+    plt.legend(ncol=5, loc='upper left', fontsize=7, handletextpad=0.3, columnspacing=0.7, handlelength=1, bbox_to_anchor=(-0.05, 1.15), frameon=False)
 
     plt.ylabel('Latency', fontsize=12)
-    # plt.legend(ncol=4, loc='upper left', fontsize=12, handletextpad=0.3, columnspacing=0.7, handlelength=1, bbox_to_anchor=(0.15, 1.15), frameon=False)
-    plt.xlabel('Input dimension M', fontsize=12)
+    # plt.xlabel('Input dimension M', fontsize=12)
     plt.xticks(x, input_len_s[1:5])
     plt.grid(axis='y', alpha=0.3)
 
@@ -236,9 +223,12 @@ if __name__ == '__main__':
     plt.xlabel('Input dimension M', fontsize=12)
     plt.xticks(x, input_len_s[5:9])
     
+
+
     plt.grid(axis='y', alpha=0.3)
-    plt.tight_layout()
+    # plt.tight_layout()
     # plt.savefig('./images/com_qlinear/fig_compound_gemm.pdf', dpi=150)
-    plt.savefig('tmp.png', dpi=150)
+    # plt.savefig('tmp.png', dpi=150)
+    plt.savefig('eval_result/'+corresponding_fig+'_compound_linear_perf_'+model_type+'.png', dpi=150)
     # plt.savefig('./images/com_qlinear/fig_compound_gemm_'+model_type+'.png', dpi=150)
     # plt.show()
